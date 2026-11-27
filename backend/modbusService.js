@@ -30,7 +30,10 @@ async function pollVariable(variable) {
     client.setID(1);
 
     const data = await client.readHoldingRegisters(Number(variable.registre), 1);
-    const valeur = data.data[0];
+    const raw = data.data[0];
+    const valeur = (variable.type_donnee === 'INT16' && raw > 32767)
+      ? raw - 65536
+      : raw;
 
     await pool.query(
       'INSERT INTO mesures (variable_id, valeur) VALUES (?, ?)',

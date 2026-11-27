@@ -23,32 +23,38 @@ app.get('/api/variables', async (req, res) => {
   }
 });
 
-// 2. Ajouter une variable et mettre à jour le scheduler dynamiquement
+// POST /api/variables
 app.post('/api/variables', async (req, res) => {
-  const { nom, ip_automate, port_modbus = 502, registre, frequence_sec = 5, actif = true } = req.body;
+  const {
+    nom, ip_automate, port_modbus = 502, registre,
+    type_donnee = 'UINT16', frequence_sec = 5, actif = true
+  } = req.body;
   if (!nom || !ip_automate || registre === undefined) {
     return res.status(400).json({ error: 'Champs nom, ip_automate et registre obligatoires.' });
   }
   try {
     const result = await pool.query(
-      'INSERT INTO variables (nom, ip_automate, port_modbus, registre, frequence_sec, actif) VALUES (?, ?, ?, ?, ?, ?)',
-      [nom, ip_automate, Number(port_modbus), Number(registre), Number(frequence_sec), Boolean(actif)]
+      'INSERT INTO variables (nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec, actif) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [nom, ip_automate, Number(port_modbus), Number(registre), type_donnee, Number(frequence_sec), Boolean(actif)]
     );
     await reloadTasks();
-    res.status(201).json({ id: result.insertId, nom, ip_automate, port_modbus, registre, frequence_sec, actif });
+    res.status(201).json({ id: result.insertId, nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec, actif });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 3. Modifier une variable existante
+// PUT /api/variables/:id
 app.put('/api/variables/:id', async (req, res) => {
   const { id } = req.params;
-  const { nom, ip_automate, port_modbus = 502, registre, frequence_sec = 5, actif = true } = req.body;
+  const {
+    nom, ip_automate, port_modbus = 502, registre,
+    type_donnee = 'UINT16', frequence_sec = 5, actif = true
+  } = req.body;
   try {
     await pool.query(
-      'UPDATE variables SET nom = ?, ip_automate = ?, port_modbus = ?, registre = ?, frequence_sec = ?, actif = ? WHERE id = ?',
-      [nom, ip_automate, Number(port_modbus), Number(registre), Number(frequence_sec), Boolean(actif), id]
+      'UPDATE variables SET nom = ?, ip_automate = ?, port_modbus = ?, registre = ?, type_donnee = ?, frequence_sec = ?, actif = ? WHERE id = ?',
+      [nom, ip_automate, Number(port_modbus), Number(registre), type_donnee, Number(frequence_sec), Boolean(actif), id]
     );
     await reloadTasks();
     res.json({ message: 'Variable mise à jour.' });

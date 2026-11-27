@@ -90,6 +90,13 @@
                       <label for="var-freq" class="form-label">Fréquence (sec)</label>
                       <input type="number" class="form-control" id="var-freq" value="5" min="1" required>
                     </div>
+                    <div class="mb-3">
+                      <label for="var-type" class="form-label">Format du registre</label>
+                      <select class="form-select" id="var-type">
+                        <option value="UINT16">Entier non signé 16 bits (0 à 65535)</option>
+                        <option value="INT16">Entier signé 16 bits (-32768 à 32767)</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="form-check form-switch mb-4">
                     <input class="form-check-input" type="checkbox" id="var-actif" checked>

@@ -171,7 +171,7 @@ function renderVariablesTable() {
     <tr>
       <td class="fw-semibold">${v.nom}</td>
       <td><code>${v.ip_automate}:${v.port_modbus}</code></td>
-      <td>${v.registre}</td>
+      <td>${v.registre} <small class="text-muted">(${v.type_donnee || 'UINT16'})</small></td>
       <td>${v.frequence_sec} s</td>
       <td>
         ${v.actif
@@ -200,6 +200,7 @@ window.editVariable = function (id) {
   document.getElementById('var-port').value = v.port_modbus;
   document.getElementById('var-registre').value = v.registre;
   document.getElementById('var-freq').value = v.frequence_sec;
+  document.getElementById('var-type').value = v.type_donnee || 'UINT16';
   document.getElementById('var-actif').checked = Boolean(v.actif);
 
   document.getElementById('form-title').innerHTML = '<i class="bi bi-pencil-square me-1 text-warning"></i>Modifier la variable';
@@ -211,6 +212,7 @@ function resetForm() {
   document.getElementById('var-id').value = '';
   document.getElementById('var-port').value = 502;
   document.getElementById('var-freq').value = 5;
+  document.getElementById('var-type').value = 'UINT16';
   document.getElementById('var-actif').checked = true;
   document.getElementById('form-title').innerHTML = '<i class="bi bi-plus-circle me-1 text-primary"></i>Ajouter une variable';
   document.getElementById('btn-cancel-edit').classList.add('d-none');
@@ -227,6 +229,7 @@ document.getElementById('variable-form').addEventListener('submit', async (e) =>
     port_modbus: Number(document.getElementById('var-port').value),
     registre: Number(document.getElementById('var-registre').value),
     frequence_sec: Number(document.getElementById('var-freq').value),
+    type_donnee: document.getElementById('var-type').value,
     actif: document.getElementById('var-actif').checked
   };
 
