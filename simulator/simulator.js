@@ -1,15 +1,16 @@
 const ModbusRTU = require('modbus-serial');
 
-// Valeurs initiales des registres [Température, Pression, Niveau]
-const registers = [24, 105, 60];
+// [0: Température, 1: Pression, 2: Niveau, 3: Débit, 4: Vitesse]
+const registers = [24, 105, 60, 150, 1200];
 
-// Variation réaliste toutes les secondes
 setInterval(() => {
   const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
   registers[0] = clamp(registers[0] + Math.round((Math.random() - 0.5) * 2), 20, 30);
   registers[1] = clamp(registers[1] + Math.round((Math.random() - 0.5) * 4), 95, 115);
   registers[2] = clamp(registers[2] + Math.round((Math.random() - 0.5) * 3), 40, 80);
+  registers[3] = clamp(registers[3] + Math.round((Math.random() - 0.5) * 10), 100, 200);
+  registers[4] = clamp(registers[4] + Math.round((Math.random() - 0.5) * 50), 900, 1500);
 }, 1000);
 
 const vector = {
