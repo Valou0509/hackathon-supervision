@@ -3,10 +3,282 @@ const API_URL = `http://${window.location.hostname}:3000/api`;
 
 const PALETTE = ['#0d6efd', '#198754', '#dc3545', '#fd7e14', '#6f42c1', '#0dcaf0'];
 
+// Définition des 4 profils utilisateurs et de leurs droits
+const ROLES = {
+  operateur: {
+    label: 'Opérateur',
+    icon: 'bi-eye',
+    avatarClass: 'bg-secondary text-white',
+    badgeClass: 'bg-secondary',
+    badgeText: 'Lecture seule',
+    description: 'Compte Opérateur : consultation de la supervision en temps réel sans modification.',
+    timeoutSec: null,
+    canExport: false,
+    canConfig: false,
+    canAdmin: false
+  },
+  technicien: {
+    label: 'Technicien',
+    icon: 'bi-tools',
+    avatarClass: 'bg-info text-dark',
+    badgeClass: 'bg-info text-dark',
+    badgeText: 'Supervision + Export CSV',
+    description: 'Compte Technicien : consultation de la supervision et export de l’historique en CSV.',
+    timeoutSec: 600,
+    canExport: true,
+    canConfig: false,
+    canAdmin: false
+  },
+  ingenieur: {
+    label: 'Ingénieur',
+    icon: 'bi-cpu',
+    avatarClass: 'bg-primary text-white',
+    badgeClass: 'bg-primary',
+    badgeText: 'Accès complet',
+    description: 'Compte Ingénieur : accès total à la supervision, au paramétrage des automates et à l’export CSV.',
+    timeoutSec: 300,
+    canExport: true,
+    canConfig: true,
+    canAdmin: false
+  },
+  admin: {
+    label: 'Administrateur',
+    icon: 'bi-shield-lock',
+    avatarClass: 'bg-danger text-white',
+    badgeClass: 'bg-danger',
+    badgeText: 'Administration totale',
+    description: 'Compte Administrateur : droits complets incluant la maintenance système et la purge BDD.',
+    timeoutSec: 180,
+    canExport: true,
+    canConfig: true,
+    canAdmin: true
+  }
+};
+
+let currentRole = 'operateur';
+let sessionExpiresAt = null;
+let sessionInterval = null;
+let pendingRole = null;
+let pinModalInstance = null;
+
 let variablesList = [];
 let latestStatuses = {};
 const charts = new Map();
 const pollingTimers = new Map();
+
+// --- Gestion des rôles, PIN et timeout d'inactivité ---
+
+function getRoleHeaders(extra = {}) {
+  return { ...extra, 'X-User-Role': currentRole };
+}
+
+window.switchTab = function (tabId) {
+  const btn = document.querySelector(`[data-bs-target="#${tabId}"]`);
+  if (btn && !btn.closest('li').classList.contains('d-none')) {
+    bootstrap.Tab.getOrCreateInstance(btn).show();
+  }
+};
+
+function formatCountdown(totalSec) {
+  const sec = Math.max(0, Math.ceil(totalSec));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function stopSessionTimer() {
+  if (sessionInterval) {
+    clearInterval(sessionInterval);
+    sessionInterval = null;
+  }
+  sessionExpiresAt = null;
+  localStorage.removeItem('supervision_expires_at');
+  document.getElementById('session-timer-badge').classList.add('d-none');
+}
+
+function updateSessionTimerUI() {
+  const badge = document.getElementById('session-timer-badge');
+  const text = document.getElementById('session-timer-text');
+
+  if (!sessionExpiresAt) {
+    badge.classList.add('d-none');
+    return;
+  }
+
+  const remainingSec = (sessionExpiresAt - Date.now()) / 1000;
+  if (remainingSec <= 0) {
+    const expiredLabel = ROLES[currentRole].label;
+    applyRole('operateur', { notify: false });
+    showAlert(`Session <strong>${expiredLabel}</strong> expirée par inactivité : retour automatique au compte Opérateur.`, 'warning');
+    return;
+  }
+
+  badge.classList.remove('d-none');
+  text.textContent = formatCountdown(remainingSec);
+
+  if (remainingSec <= 30) {
+    badge.className = 'badge bg-danger text-white py-2 px-3 rounded-pill';
+  } else {
+    badge.className = 'badge bg-warning text-dark py-2 px-3 rounded-pill';
+  }
+}
+
+function startSessionTimer(timeoutSec, existingExpiresAt = null) {
+  stopSessionTimer();
+  if (!timeoutSec) return;
+
+  sessionExpiresAt = existingExpiresAt || (Date.now() + timeoutSec * 1000);
+  localStorage.setItem('supervision_expires_at', String(sessionExpiresAt));
+  updateSessionTimerUI();
+  sessionInterval = setInterval(updateSessionTimerUI, 1000);
+}
+
+// Réinitialise le compteur à chaque activité utilisateur (throttlé à 1 fois/sec)
+let lastActivityReset = 0;
+function resetInactivityTimer() {
+  const cfg = ROLES[currentRole];
+  if (!cfg || !cfg.timeoutSec || !sessionExpiresAt) return;
+
+  const now = Date.now();
+  if (now - lastActivityReset < 1000) return;
+  lastActivityReset = now;
+
+  sessionExpiresAt = now + cfg.timeoutSec * 1000;
+  localStorage.setItem('supervision_expires_at', String(sessionExpiresAt));
+  updateSessionTimerUI();
+}
+
+['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach((evt) => {
+  window.addEventListener(evt, resetInactivityTimer, { passive: true });
+});
+
+function applyRole(roleKey, { notify = false, timeoutSec = undefined, existingExpiresAt = null } = {}) {
+  if (!ROLES[roleKey]) roleKey = 'operateur';
+  currentRole = roleKey;
+  localStorage.setItem('supervision_role', roleKey);
+
+  const cfg = ROLES[roleKey];
+  const effectiveTimeout = timeoutSec !== undefined ? timeoutSec : cfg.timeoutSec;
+  if (effectiveTimeout) {
+    ROLES[roleKey].timeoutSec = effectiveTimeout;
+    startSessionTimer(effectiveTimeout, existingExpiresAt);
+  } else {
+    stopSessionTimer();
+  }
+
+  // Mise à jour du bouton compte dans le bandeau
+  document.getElementById('current-role-label').textContent = cfg.label;
+  const avatar = document.getElementById('current-role-avatar');
+  avatar.className = `role-avatar ${cfg.avatarClass}`;
+  avatar.innerHTML = `<i class="bi ${cfg.icon}"></i>`;
+
+  document.querySelectorAll('.role-option').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.role === roleKey);
+  });
+
+  // Bandeau d'information sous le header
+  document.getElementById('role-banner-text').textContent = cfg.description;
+  const bannerBadge = document.getElementById('role-banner-badge');
+  bannerBadge.className = `badge ${cfg.badgeClass}`;
+  bannerBadge.textContent = cfg.badgeText;
+
+  // Affichage / masquage des onglets selon le rôle
+  let activeTabHidden = false;
+  document.querySelectorAll('#main-nav-tabs li[data-roles]').forEach((li) => {
+    const allowed = li.dataset.roles.split(',');
+    const isAllowed = allowed.includes(roleKey);
+    li.classList.toggle('d-none', !isAllowed);
+
+    const btn = li.querySelector('.nav-link');
+    if (!isAllowed && btn && btn.classList.contains('active')) {
+      activeTabHidden = true;
+    }
+  });
+
+  if (activeTabHidden) {
+    switchTab('tab-dashboard');
+  }
+
+  if (notify) {
+    const timeoutInfo = effectiveTimeout ? ` — déconnexion auto après ${Math.round(effectiveTimeout / 60)} min d'inactivité` : '';
+    showAlert(`Connecté en tant que <strong>${cfg.label}</strong> (${cfg.badgeText}${timeoutInfo}).`, 'info');
+  }
+}
+
+function openPinModal(roleKey) {
+  if (roleKey === currentRole) return;
+  const cfg = ROLES[roleKey];
+  if (!cfg) return;
+
+  pendingRole = roleKey;
+  document.getElementById('pinModalTitle').innerHTML = `<i class="bi ${cfg.icon} me-2"></i>Compte ${cfg.label}`;
+  document.getElementById('pinModalSubtitle').textContent = `Saisissez le code PIN pour ouvrir la session ${cfg.label}.`;
+
+  const input = document.getElementById('pin-input');
+  const errEl = document.getElementById('pin-error');
+  input.value = '';
+  errEl.textContent = '';
+  errEl.classList.add('d-none');
+
+  if (!pinModalInstance) {
+    pinModalInstance = new bootstrap.Modal(document.getElementById('pinModal'));
+  }
+  pinModalInstance.show();
+}
+
+document.getElementById('pinModal').addEventListener('shown.bs.modal', () => {
+  document.getElementById('pin-input').focus();
+});
+
+document.getElementById('pin-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingRole) return;
+
+  const pin = document.getElementById('pin-input').value.trim();
+  const errEl = document.getElementById('pin-error');
+
+  try {
+    const res = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: pendingRole, pin })
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errEl.textContent = data.error || 'Code PIN incorrect.';
+      errEl.classList.remove('d-none');
+      document.getElementById('pin-input').select();
+      return;
+    }
+
+    pinModalInstance.hide();
+    applyRole(data.role, { notify: true, timeoutSec: data.timeoutSec });
+    pendingRole = null;
+  } catch {
+    errEl.textContent = 'Impossible de joindre le serveur pour vérifier le PIN.';
+    errEl.classList.remove('d-none');
+  }
+});
+
+// Restaure une session existante si elle n'a pas expiré, sinon démarre en Opérateur
+function initSession() {
+  const savedRole = localStorage.getItem('supervision_role');
+  const savedExpires = Number(localStorage.getItem('supervision_expires_at'));
+
+  if (savedRole && ROLES[savedRole]) {
+    const cfg = ROLES[savedRole];
+    if (!cfg.timeoutSec) {
+      applyRole(savedRole, { notify: false });
+      return;
+    }
+    if (savedExpires && savedExpires > Date.now()) {
+      applyRole(savedRole, { notify: false, existingExpiresAt: savedExpires });
+      return;
+    }
+  }
+  applyRole('operateur', { notify: false });
+}
 
 // --- Utilitaires UI ---
 
@@ -21,7 +293,7 @@ function showAlert(message, type = 'success') {
   setTimeout(() => {
     const alertEl = zone.querySelector('.alert');
     if (alertEl) bootstrap.Alert.getOrCreateInstance(alertEl).close();
-  }, 4000);
+  }, 4500);
 }
 
 function isSimulator(ip) {
@@ -55,10 +327,10 @@ async function checkApiStatus() {
   try {
     const res = await fetch(`${API_URL}/status`);
     if (!res.ok) throw new Error();
-    badge.className = 'badge bg-success py-2 px-3';
+    badge.className = 'badge bg-success py-2 px-3 rounded-pill';
     badge.innerHTML = '<span class="status-dot bg-light"></span>API Connectée';
   } catch {
-    badge.className = 'badge bg-danger py-2 px-3';
+    badge.className = 'badge bg-danger py-2 px-3 rounded-pill';
     badge.innerHTML = '<span class="status-dot bg-light"></span>API Hors ligne';
   }
 }
@@ -95,6 +367,16 @@ async function refreshConnectionStatuses() {
   }
 }
 
+function updateAdminStats() {
+  const el = document.getElementById('admin-stats');
+  if (!el) return;
+  const total = variablesList.length;
+  const actifs = variablesList.filter((v) => Boolean(v.actif)).length;
+  const simCount = variablesList.filter((v) => isSimulator(v.ip_automate)).length;
+  const realCount = total - simCount;
+  el.textContent = `${total} variable(s) (${actifs} active(s)) — ${realCount} API réel(s) / ${simCount} simulateur(s)`;
+}
+
 // --- Chargement global ---
 
 async function loadAll() {
@@ -104,6 +386,7 @@ async function loadAll() {
     renderVariablesTable();
     renderExportSelect();
     renderDashboard();
+    updateAdminStats();
     await refreshConnectionStatuses();
   } catch (err) {
     showAlert('Impossible de joindre le serveur backend.', 'danger');
@@ -188,7 +471,7 @@ function renderDashboard() {
         animation: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { ticks: { maxTicksLimit: 8 } },
+          x: { ticks: { maxTicksLimit: window.innerWidth < 576 ? 4 : 8 } },
           y: { beginAtZero: false }
         }
       }
@@ -225,7 +508,7 @@ async function updateChart(varId) {
   }
 }
 
-// --- Onglet 2 : Configuration (CRUD) ---
+// --- Onglet 2 : Configuration (CRUD — Ingénieur / Admin) ---
 
 function renderVariablesTable() {
   const tbody = document.getElementById('variables-tbody');
@@ -259,6 +542,10 @@ function renderVariablesTable() {
 }
 
 window.editVariable = function (id) {
+  if (!ROLES[currentRole].canConfig) {
+    showAlert('Action non autorisée pour ce compte.', 'danger');
+    return;
+  }
   const v = variablesList.find((item) => item.id === id);
   if (!v) return;
 
@@ -290,6 +577,11 @@ document.getElementById('btn-cancel-edit').addEventListener('click', resetForm);
 
 document.getElementById('variable-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!ROLES[currentRole].canConfig) {
+    showAlert('Droits insuffisants pour modifier les automates.', 'danger');
+    return;
+  }
+
   const id = document.getElementById('var-id').value;
   const payload = {
     nom: document.getElementById('var-nom').value.trim(),
@@ -307,7 +599,7 @@ document.getElementById('variable-form').addEventListener('submit', async (e) =>
   try {
     const res = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: getRoleHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     const data = await res.json();
@@ -321,18 +613,26 @@ document.getElementById('variable-form').addEventListener('submit', async (e) =>
 });
 
 window.deleteVariable = async function (id) {
+  if (!ROLES[currentRole].canConfig) {
+    showAlert('Droits insuffisants pour supprimer une variable.', 'danger');
+    return;
+  }
   if (!confirm('Supprimer cette variable et tout son historique de mesures ?')) return;
   try {
-    const res = await fetch(`${API_URL}/variables/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error();
+    const res = await fetch(`${API_URL}/variables/${id}`, {
+      method: 'DELETE',
+      headers: getRoleHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erreur serveur');
     showAlert('Variable supprimée.', 'warning');
     await loadAll();
-  } catch {
-    showAlert('Erreur lors de la suppression.', 'danger');
+  } catch (err) {
+    showAlert(`Erreur lors de la suppression : ${err.message}`, 'danger');
   }
 };
 
-// --- Onglet 3 : Export CSV ---
+// --- Onglet 3 : Export CSV (Technicien / Ingénieur / Admin) ---
 
 function renderExportSelect() {
   const select = document.getElementById('export-var-id');
@@ -343,6 +643,10 @@ function renderExportSelect() {
 
 document.getElementById('export-form').addEventListener('submit', (e) => {
   e.preventDefault();
+  if (!ROLES[currentRole].canExport) {
+    showAlert('Droits insuffisants pour exporter en CSV.', 'danger');
+    return;
+  }
   const varId = document.getElementById('export-var-id').value;
   if (!varId) return;
 
@@ -350,14 +654,65 @@ document.getElementById('export-form').addEventListener('submit', (e) => {
   const finVal = document.getElementById('export-fin').value;
 
   const params = new URLSearchParams();
+  params.append('role', currentRole);
   if (debutVal) params.append('debut', new Date(debutVal).toISOString().slice(0, 19));
   if (finVal) params.append('fin', new Date(finVal).toISOString().slice(0, 19));
 
-  const queryString = params.toString() ? `?${params.toString()}` : '';
-  window.location.href = `${API_URL}/variables/${varId}/export${queryString}`;
+  window.location.href = `${API_URL}/variables/${varId}/export?${params.toString()}`;
+});
+
+// --- Onglet 4 : Actions Administrateur ---
+
+document.getElementById('btn-admin-reload').addEventListener('click', async () => {
+  if (!ROLES[currentRole].canAdmin) return;
+  try {
+    const res = await fetch(`${API_URL}/admin/reload`, {
+      method: 'POST',
+      headers: getRoleHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+    showAlert('Tâches Modbus rechargées avec succès.', 'success');
+    await refreshConnectionStatuses();
+  } catch (err) {
+    showAlert(`Erreur rechargement : ${err.message}`, 'danger');
+  }
+});
+
+document.getElementById('btn-admin-purge').addEventListener('click', async () => {
+  if (!ROLES[currentRole].canAdmin) return;
+  if (!confirm("Vider TOUT l'historique des mesures ? La configuration des automates sera conservée.")) return;
+  try {
+    const res = await fetch(`${API_URL}/admin/mesures`, {
+      method: 'DELETE',
+      headers: getRoleHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+    showAlert('Historique des mesures purgé.', 'warning');
+    await loadAll();
+  } catch (err) {
+    showAlert(`Erreur purge : ${err.message}`, 'danger');
+  }
+});
+
+// --- Événements du sélecteur de compte et menu mobile ---
+
+document.querySelectorAll('.role-option').forEach((btn) => {
+  btn.addEventListener('click', () => openPinModal(btn.dataset.role));
+});
+
+document.querySelectorAll('#main-nav-tabs .nav-link').forEach((link) => {
+  link.addEventListener('click', () => {
+    const navCollapse = document.getElementById('mainNavbar');
+    if (navCollapse.classList.contains('show')) {
+      bootstrap.Collapse.getOrCreateInstance(navCollapse).hide();
+    }
+  });
 });
 
 // --- Initialisation ---
+initSession();
 checkApiStatus();
 setInterval(checkApiStatus, 10000);
 setInterval(refreshConnectionStatuses, 3000);

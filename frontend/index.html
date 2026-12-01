@@ -6,59 +6,160 @@
   <title>Supervision Process Open Source</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="style.css" rel="stylesheet">
+  <link href="style.css?v=3" rel="stylesheet">
 </head>
 <body>
 
-  <!-- Barre de navigation -->
-  <nav class="navbar navbar-dark bg-dark shadow-sm mb-4">
-    <div class="container-fluid px-4">
-      <span class="navbar-brand fw-semibold">
-        <i class="bi bi-activity text-info me-2"></i>Supervision Process Modbus
-      </span>
-      <span id="api-status" class="badge bg-secondary py-2 px-3">
-        <span class="status-dot bg-warning"></span>Connexion API...
-      </span>
+  <!-- Bandeau principal foncé format site web -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark site-navbar sticky-top shadow mb-4" style="background-color: #0b1120;">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="#" onclick="switchTab('tab-dashboard'); return false;">
+        <span class="bg-info bg-opacity-25 text-info rounded-2 px-2 py-1">
+          <i class="bi bi-activity"></i>
+        </span>
+        <span>Supervision<span class="text-info">Modbus</span></span>
+      </a>
+
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse mt-3 mt-lg-0" id="mainNavbar">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-lg-1" id="main-nav-tabs" role="tablist">
+          <li class="nav-item" role="presentation" data-roles="operateur,technicien,ingenieur,admin">
+            <button class="nav-link active w-100 text-start" id="nav-btn-dashboard" data-bs-toggle="tab" data-bs-target="#tab-dashboard" type="button" role="tab">
+              <i class="bi bi-graph-up me-1"></i>Supervision
+            </button>
+          </li>
+          <li class="nav-item" role="presentation" data-roles="ingenieur,admin">
+            <button class="nav-link w-100 text-start" id="nav-btn-config" data-bs-toggle="tab" data-bs-target="#tab-config" type="button" role="tab">
+              <i class="bi bi-sliders me-1"></i>Configuration Automates
+            </button>
+          </li>
+          <li class="nav-item" role="presentation" data-roles="technicien,ingenieur,admin">
+            <button class="nav-link w-100 text-start" id="nav-btn-export" data-bs-toggle="tab" data-bs-target="#tab-export" type="button" role="tab">
+              <i class="bi bi-filetype-csv me-1"></i>Export CSV
+            </button>
+          </li>
+          <li class="nav-item" role="presentation" data-roles="admin">
+            <button class="nav-link w-100 text-start" id="nav-btn-admin" data-bs-toggle="tab" data-bs-target="#tab-admin" type="button" role="tab">
+              <i class="bi bi-shield-lock me-1"></i>Administration
+            </button>
+          </li>
+        </ul>
+
+        <!-- Bloc droit : Statut API + Compteur session + Sélecteur de compte -->
+        <div class="d-flex flex-wrap align-items-center gap-2 gap-lg-3 pt-2 pt-lg-0 border-top border-secondary border-opacity-25 border-lg-0">
+          <span id="session-timer-badge" class="badge bg-warning text-dark py-2 px-3 rounded-pill d-none" title="Expiration par inactivité">
+            <i class="bi bi-hourglass-split me-1"></i><span id="session-timer-text">00:00</span>
+          </span>
+
+          <span id="api-status" class="badge bg-secondary py-2 px-3 rounded-pill">
+            <span class="status-dot bg-warning"></span>API...
+          </span>
+
+          <div class="dropdown">
+            <button class="btn account-btn dropdown-toggle d-flex align-items-center gap-2" type="button" id="roleDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false">
+              <span id="current-role-avatar" class="role-avatar bg-secondary text-white">
+                <i class="bi bi-eye"></i>
+              </span>
+              <span class="text-start lh-1">
+                <small class="d-block text-white-50" style="font-size: 0.68rem;">Compte actif</small>
+                <span id="current-role-label" class="fw-semibold small">Opérateur</span>
+              </span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow-lg dropdown-menu-roles p-2" aria-labelledby="roleDropdownBtn">
+              <li class="px-2 py-1 text-muted small fw-semibold text-uppercase">Connexion à un compte (PIN)</li>
+              <li><hr class="dropdown-divider my-1"></li>
+              <li>
+                <button class="dropdown-item rounded-2 py-2 role-option" type="button" data-role="operateur">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="role-avatar bg-secondary text-white"><i class="bi bi-eye"></i></span>
+                      <div>
+                        <div class="fw-semibold">Opérateur</div>
+                        <small class="text-muted">Lecture seule &bull; Sans timeout</small>
+                      </div>
+                    </div>
+                    <i class="bi bi-lock-fill text-muted small"></i>
+                  </div>
+                </button>
+              </li>
+              <li>
+                <button class="dropdown-item rounded-2 py-2 role-option" type="button" data-role="technicien">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="role-avatar bg-info text-dark"><i class="bi bi-tools"></i></span>
+                      <div>
+                        <div class="fw-semibold">Technicien</div>
+                        <small class="text-muted">Supervision + CSV &bull; 10 min</small>
+                      </div>
+                    </div>
+                    <i class="bi bi-lock-fill text-muted small"></i>
+                  </div>
+                </button>
+              </li>
+              <li>
+                <button class="dropdown-item rounded-2 py-2 role-option" type="button" data-role="ingenieur">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="role-avatar bg-primary text-white"><i class="bi bi-cpu"></i></span>
+                      <div>
+                        <div class="fw-semibold">Ingénieur</div>
+                        <small class="text-muted">Config + CSV &bull; 5 min</small>
+                      </div>
+                    </div>
+                    <i class="bi bi-lock-fill text-muted small"></i>
+                  </div>
+                </button>
+              </li>
+              <li>
+                <button class="dropdown-item rounded-2 py-2 role-option" type="button" data-role="admin">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="role-avatar bg-danger text-white"><i class="bi bi-shield-lock"></i></span>
+                      <div>
+                        <div class="fw-semibold">Administrateur</div>
+                        <small class="text-muted">Accès total &bull; 3 min</small>
+                      </div>
+                    </div>
+                    <i class="bi bi-lock-fill text-muted small"></i>
+                  </div>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
   </nav>
 
-  <main class="container-fluid px-4 pb-5">
+  <main class="container-fluid px-3 px-lg-4 pb-5">
+    <!-- Bandeau d'information sur le rôle actif -->
+    <div id="role-banner" class="alert alert-light border shadow-sm py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div class="small">
+        <i class="bi bi-person-badge me-1 text-primary"></i>
+        <span id="role-banner-text">Mode Opérateur : consultation temps réel uniquement.</span>
+      </div>
+      <span id="role-banner-badge" class="badge bg-secondary">Lecture seule</span>
+    </div>
+
     <!-- Zone de notifications -->
     <div id="alert-zone"></div>
-
-    <!-- Navigation par onglets -->
-    <ul class="nav nav-pills mb-4 bg-white p-2 rounded-3 shadow-sm d-inline-flex" role="tablist">
-      <li class="nav-item" role="presentation">
-        <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-dashboard" type="button">
-          <i class="bi bi-graph-up me-1"></i>Supervision Temps Réel
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-config" type="button">
-          <i class="bi bi-sliders me-1"></i>Configuration Automates
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-export" type="button">
-          <i class="bi bi-filetype-csv me-1"></i>Export Historique CSV
-        </button>
-      </li>
-    </ul>
 
     <div class="tab-content">
 
       <!-- ONGLET 1 : TABLEAU DE BORD TEMPS RÉEL -->
-      <div class="tab-pane fade show active" id="tab-dashboard">
+      <div class="tab-pane fade show active" id="tab-dashboard" role="tabpanel">
         <div id="empty-dashboard" class="alert alert-info d-none">
-          Aucune variable active à surveiller. Ajoutez-en une depuis l'onglet <strong>Configuration Automates</strong>.
+          Aucune variable active à surveiller pour le moment.
         </div>
         <div id="charts-container" class="row g-4"></div>
       </div>
 
-      <!-- ONGLET 2 : PARAMÉTRAGE DES VARIABLES -->
-      <div class="tab-pane fade" id="tab-config">
+      <!-- ONGLET 2 : PARAMÉTRAGE DES VARIABLES (Ingénieur / Admin) -->
+      <div class="tab-pane fade" id="tab-config" role="tabpanel">
         <div class="row g-4">
-          <!-- Formulaire Ajout / Modification -->
           <div class="col-lg-4">
             <div class="card shadow-sm">
               <div class="card-header bg-white fw-semibold py-3" id="form-title">
@@ -115,7 +216,6 @@
             </div>
           </div>
 
-          <!-- Tableau des variables configurées -->
           <div class="col-lg-8">
             <div class="card shadow-sm">
               <div class="card-header bg-white fw-semibold py-3">
@@ -141,8 +241,8 @@
         </div>
       </div>
 
-      <!-- ONGLET 3 : EXPORT CSV -->
-      <div class="tab-pane fade" id="tab-export">
+      <!-- ONGLET 3 : EXPORT CSV (Technicien / Ingénieur / Admin) -->
+      <div class="tab-pane fade" id="tab-export" role="tabpanel">
         <div class="card shadow-sm" style="max-width: 650px;">
           <div class="card-header bg-white fw-semibold py-3">
             <i class="bi bi-download me-1 text-success"></i>Exporter l'historique des mesures (CSV)
@@ -174,11 +274,138 @@
         </div>
       </div>
 
+      <!-- ONGLET 4 : ADMINISTRATION (Admin uniquement) -->
+      <div class="tab-pane fade" id="tab-admin" role="tabpanel">
+        <div class="row g-4">
+          <div class="col-lg-5">
+            <div class="card shadow-sm h-100">
+              <div class="card-header bg-white fw-semibold py-3">
+                <i class="bi bi-gear-wide-connected me-1 text-danger"></i>Maintenance Système
+              </div>
+              <div class="card-body d-flex flex-column gap-3">
+                <div class="p-3 bg-light rounded-3">
+                  <div class="small text-muted mb-1">État de l'infrastructure</div>
+                  <div id="admin-stats" class="fw-semibold">Chargement...</div>
+                </div>
+
+                <div>
+                  <h6 class="fw-semibold mb-1">Recharger le planificateur Modbus</h6>
+                  <p class="small text-muted mb-2">Relance immédiatement toutes les tâches d'interrogation <code>node-cron</code> sans redémarrer Docker.</p>
+                  <button type="button" class="btn btn-outline-primary btn-sm" id="btn-admin-reload">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Forcer le rechargement Modbus
+                  </button>
+                </div>
+
+                <hr class="my-1">
+
+                <div>
+                  <h6 class="fw-semibold text-danger mb-1">Purger l'historique des mesures</h6>
+                  <p class="small text-muted mb-2">Vide la table <code>mesures</code> tout en conservant la configuration des automates.</p>
+                  <button type="button" class="btn btn-outline-danger btn-sm" id="btn-admin-purge">
+                    <i class="bi bi-trash3 me-1"></i>Vider l'historique BDD
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+              <div class="card-header bg-white fw-semibold py-3">
+                <i class="bi bi-shield-check me-1 text-danger"></i>Matrice des droits et sessions
+              </div>
+              <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Profil</th>
+                      <th class="text-center">Timeout</th>
+                      <th class="text-center">Supervision</th>
+                      <th class="text-center">Export CSV</th>
+                      <th class="text-center">Config</th>
+                      <th class="text-center">Système</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span class="badge bg-secondary">Opérateur</span></td>
+                      <td class="text-center small text-muted">Aucun</td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge bg-info text-dark">Technicien</span></td>
+                      <td class="text-center small">10 min</td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge bg-primary">Ingénieur</span></td>
+                      <td class="text-center small">5 min</td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-muted"><i class="bi bi-x-circle"></i></td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge bg-danger">Administrateur</span></td>
+                      <td class="text-center small">3 min</td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                      <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
   </main>
 
+  <!-- Modale de saisie du code PIN -->
+  <div class="modal fade" id="pinModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content border-0 shadow-lg rounded-4">
+        <div class="modal-header border-0 pb-0">
+          <h5 class="modal-title fw-semibold" id="pinModalTitle">Connexion</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+        </div>
+        <form id="pin-form">
+          <div class="modal-body pt-2">
+            <p class="small text-muted mb-3" id="pinModalSubtitle">Saisissez le code PIN du compte.</p>
+            <input
+              type="password"
+              inputmode="numeric"
+              maxlength="8"
+              class="form-control pin-input"
+              id="pin-input"
+              placeholder="••••"
+              autocomplete="off"
+              required
+            >
+            <div id="pin-error" class="text-danger small text-center mt-2 d-none"></div>
+          </div>
+          <div class="modal-footer border-0 pt-0">
+            <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Annuler</button>
+            <button type="submit" class="btn btn-primary btn-sm px-3" id="btn-pin-submit">
+              <i class="bi bi-unlock me-1"></i>Valider
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

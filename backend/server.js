@@ -8,9 +8,47 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Middleware léger de contrôle d'accès par rôle (RBAC)
+function requireRole(allowedRoles) {
+  return (req, res, next) => {
+    const role = req.headers['x-user-role'] || req.query.role || 'admin';
+    if (!allowedRoles.includes(role)) {
+      return res.status(403).json({ error: `Accès refusé pour le rôle "${role}".` });
+    }
+    next();
+  };
+}
+
 // Vérification de l'état de l'API
 app.get('/api/status', (req, res) => {
   res.json({ status: 'OK', message: 'Backend opérationnel' });
+});
+
+// Codes PIN par compte (surchargeables via .env) et durées de session en secondes
+const ACCOUNT_CONFIG = {
+  operateur:  { pin: process.env.PIN_OPERATEUR  || '1111', timeoutSec: null },
+  technicien: { pin: process.env.PIN_TECHNICIEN || '2222', timeoutSec: 600  }, // 10 min
+  ingenieur:  { pin: process.env.PIN_INGENIEUR  || '3333', timeoutSec: 300  }, // 5 min
+  admin:      { pin: process.env.PIN_ADMIN      || '4444', timeoutSec: 180  }  // 3 min
+};
+
+// Authentification par code PIN lors du changement de compte
+app.post('/api/auth/login', (req, res) => {
+  const { role, pin } = req.body;
+  const account = ACCOUNT_CONFIG[role];
+
+  if (!account) {
+    return res.status(400).json({ error: 'Compte inconnu.' });
+  }
+  if (String(pin || '').trim() !== String(account.pin)) {
+    return res.status(401).json({ error: 'Code PIN incorrect.' });
+  }
+
+  res.json({
+    ok: true,
+    role,
+    timeoutSec: account.timeoutSec
+  });
 });
 
 // État de connexion temps réel de chaque automate (Simulateur ou API réel)
@@ -29,7 +67,7 @@ app.get('/api/variables', async (req, res) => {
 });
 
 // POST /api/variables
-app.post('/api/variables', async (req, res) => {
+app.post('/api/variables', requireRole(['ingenieur', 'admin']), async (req, res) => {
   const {
     nom, ip_automate, port_modbus = 502, registre,
     type_donnee = 'UINT16', frequence_sec = 5, actif = true
@@ -51,7 +89,7 @@ app.post('/api/variables', async (req, res) => {
 });
 
 // PUT /api/variables/:id
-app.put('/api/variables/:id', async (req, res) => {
+app.put('/api/variables/:id', requireRole(['ingenieur', 'admin']), async (req, res) => {
   const { id } = req.params;
   const {
     nom, ip_automate, port_modbus = 502, registre,
@@ -71,7 +109,7 @@ app.put('/api/variables/:id', async (req, res) => {
 });
 
 // 4. Supprimer une variable
-app.delete('/api/variables/:id', async (req, res) => {
+app.delete('/api/variables/:id', requireRole(['ingenieur', 'admin']), async (req, res) => {
   try {
     await pool.query('DELETE FROM variables WHERE id = ?', [req.params.id]);
     await reloadTasks();
@@ -99,7 +137,7 @@ app.get('/api/variables/:id/mesures', async (req, res) => {
 });
 
 // 6. Exporter les données historiques en CSV sur une plage de dates
-app.get('/api/variables/:id/export', async (req, res) => {
+app.get('/api/variables/:id/export', requireRole(['technicien', 'ingenieur', 'admin']), async (req, res) => {
   const { id } = req.params;
   const { debut, fin } = req.query;
 
@@ -134,6 +172,26 @@ app.get('/api/variables/:id/export', async (req, res) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="export_${safeName}.csv"`);
     res.send(csvContent);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 7. Administration : recharger le scheduler Modbus à chaud
+app.post('/api/admin/reload', requireRole(['admin']), async (req, res) => {
+  try {
+    await reloadTasks();
+    res.json({ message: 'Tâches Modbus rechargées.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 8. Administration : purger l'historique des mesures
+app.delete('/api/admin/mesures', requireRole(['admin']), async (req, res) => {
+  try {
+    await pool.query('TRUNCATE TABLE mesures');
+    res.json({ message: 'Historique des mesures vidé.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

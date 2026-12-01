@@ -1,7 +1,82 @@
 body {
   background-color: #f4f6f9;
+  overflow-x: hidden;
 }
 
+/* Bandeau haut bien foncé et toujours visible */
+.site-navbar {
+  background: linear-gradient(90deg, #0b1120 0%, #1e293b 100%) !important;
+  background-color: #0b1120 !important;
+  border-bottom: 2px solid #0ea5e9;
+}
+
+.site-navbar .navbar-brand {
+  color: #ffffff !important;
+}
+
+.site-navbar .nav-link {
+  color: rgba(255, 255, 255, 0.78) !important;
+  font-weight: 500;
+  padding: 0.55rem 0.95rem;
+  border-radius: 0.5rem;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.site-navbar .nav-link:hover {
+  color: #ffffff !important;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.site-navbar .nav-link.active {
+  color: #ffffff !important;
+  background-color: rgba(14, 165, 233, 0.25);
+  box-shadow: inset 0 -2px 0 #38bdf8;
+}
+
+.account-btn {
+  background-color: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff !important;
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem 0.35rem 0.45rem;
+}
+
+.account-btn:hover,
+.account-btn:focus {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff !important;
+}
+
+.role-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+
+.dropdown-menu-roles {
+  min-width: 290px;
+  border-radius: 0.75rem;
+  border: none;
+}
+
+.role-option.active {
+  background-color: #eef5ff;
+  color: #0d6efd;
+}
+
+/* Champ PIN centré et lisible */
+.pin-input {
+  font-size: 1.6rem;
+  letter-spacing: 0.6rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+/* Cartes et graphiques */
 .chart-wrapper {
   position: relative;
   height: 250px;
@@ -10,19 +85,30 @@ body {
 
 .status-dot {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   margin-right: 6px;
 }
 
 .value-badge {
-  font-size: 1.4rem;
+  font-size: 1.35rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .card {
   border: none;
   border-radius: 0.75rem;
+}
+
+@media (max-width: 576px) {
+  .chart-wrapper {
+    height: 200px;
+  }
+
+  .value-badge {
+    font-size: 1.1rem;
+  }
 }
