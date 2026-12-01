@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS variables (
     ip_automate VARCHAR(45) NOT NULL,
     port_modbus INT NOT NULL DEFAULT 502,
     registre INT NOT NULL,
+    type_donnee VARCHAR(10) NOT NULL DEFAULT 'UINT16',
     frequence_sec INT NOT NULL DEFAULT 5,
     actif BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -22,6 +23,6 @@ CREATE TABLE IF NOT EXISTS mesures (
 );
 
 -- Données de test pointant vers le conteneur simulateur
-INSERT INTO variables (nom, ip_automate, port_modbus, registre, frequence_sec) VALUES
-('Température Four (°C)', 'modbus-sim', 502, 0, 2),
-('Pression Circuit (kPa)', 'modbus-sim', 502, 1, 3);
+INSERT INTO variables (nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec) VALUES
+('Température Four (°C)', 'modbus-sim', 502, 0, 'INT16', 2),
+('Pression Circuit (kPa)', 'modbus-sim', 502, 1, 'UINT16', 3);

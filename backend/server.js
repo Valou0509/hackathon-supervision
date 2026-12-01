@@ -32,13 +32,14 @@ app.post('/api/variables', async (req, res) => {
   if (!nom || !ip_automate || registre === undefined) {
     return res.status(400).json({ error: 'Champs nom, ip_automate et registre obligatoires.' });
   }
+  const safeType = ['UINT16', 'INT16'].includes(type_donnee) ? type_donnee : 'UINT16';
   try {
     const result = await pool.query(
       'INSERT INTO variables (nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec, actif) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [nom, ip_automate, Number(port_modbus), Number(registre), type_donnee, Number(frequence_sec), Boolean(actif)]
+      [nom, ip_automate, Number(port_modbus), Number(registre), safeType, Number(frequence_sec), Boolean(actif)]
     );
     await reloadTasks();
-    res.status(201).json({ id: result.insertId, nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec, actif });
+    res.status(201).json({ id: result.insertId, nom, ip_automate, port_modbus, registre, type_donnee: safeType, frequence_sec, actif });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -51,10 +52,11 @@ app.put('/api/variables/:id', async (req, res) => {
     nom, ip_automate, port_modbus = 502, registre,
     type_donnee = 'UINT16', frequence_sec = 5, actif = true
   } = req.body;
+  const safeType = ['UINT16', 'INT16'].includes(type_donnee) ? type_donnee : 'UINT16';
   try {
     await pool.query(
       'UPDATE variables SET nom = ?, ip_automate = ?, port_modbus = ?, registre = ?, type_donnee = ?, frequence_sec = ?, actif = ? WHERE id = ?',
-      [nom, ip_automate, Number(port_modbus), Number(registre), type_donnee, Number(frequence_sec), Boolean(actif), id]
+      [nom, ip_automate, Number(port_modbus), Number(registre), safeType, Number(frequence_sec), Boolean(actif), id]
     );
     await reloadTasks();
     res.json({ message: 'Variable mise à jour.' });

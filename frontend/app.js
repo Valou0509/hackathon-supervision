@@ -237,29 +237,31 @@ document.getElementById('variable-form').addEventListener('submit', async (e) =>
   const method = id ? 'PUT' : 'POST';
 
   try {
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) throw new Error();
-    showAlert(id ? 'Variable mise à jour et surveillance rechargée.' : 'Variable ajoutée et surveillance démarrée.');
-    resetForm();
-    await loadAll();
-  } catch {
-    showAlert("Erreur lors de l'enregistrement de la variable.", 'danger');
-  }
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Erreur serveur");
+  showAlert(id ? 'Variable mise à jour et surveillance rechargée.' : 'Variable ajoutée et surveillance démarrée.');
+  resetForm();
+  await loadAll();
+  } catch (err) {
+  showAlert(`Erreur d'enregistrement : ${err.message}`, 'danger');
+}
 });
 
 window.deleteVariable = async function (id) {
   if (!confirm('Supprimer cette variable et tout son historique de mesures ?')) return;
   try {
     const res = await fetch(`${API_URL}/variables/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erreur serveur");
     showAlert('Variable supprimée.', 'warning');
     await loadAll();
-  } catch {
-    showAlert('Erreur lors de la suppression.', 'danger');
+  } catch (err) {
+    showAlert(`Erreur lors de la suppression : ${err.message}`, 'danger');
   }
 };
 

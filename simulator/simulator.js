@@ -29,7 +29,7 @@ const serverTCP = new ModbusRTU.ServerTCP(vector, {
 });
 
 serverTCP.on('initialized', () => {
-  console.log('Simulateur Modbus TCP prêt sur le port 502 (registres 0, 1, 2)');
+  console.log('Simulateur Modbus TCP prêt sur le port 502 (registres 0, 1, 2, 3, 4).');
 });
 
 serverTCP.on('socketError', (err) => {
