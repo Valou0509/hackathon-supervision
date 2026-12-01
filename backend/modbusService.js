@@ -2,9 +2,10 @@ const cron = require('node-cron');
 const ModbusRTU = require('modbus-serial');
 const { pool } = require('./db');
 
-// Stocke les tâches cron actives pour pouvoir les relancer à chaud
+// Stocke les tâches cron actives et l'état de connexion temps réel
 const activeTasks = new Map();
 const readingLocks = new Set();
+const connectionStatus = new Map();
 
 // Convertit une fréquence en secondes en expression node-cron valide
 function buildCronExpression(freqSec) {
@@ -16,7 +17,7 @@ function buildCronExpression(freqSec) {
   return `0 */${minutes} * * * *`;
 }
 
-// Lit un registre Holding Modbus TCP et enregistre la valeur en BDD
+// Lit un registre Holding Modbus TCP et met à jour le statut de connexion
 async function pollVariable(variable) {
   if (readingLocks.has(variable.id)) return;
   readingLocks.add(variable.id);
@@ -39,8 +40,21 @@ async function pollVariable(variable) {
       'INSERT INTO mesures (variable_id, valeur) VALUES (?, ?)',
       [variable.id, valeur]
     );
+
+    connectionStatus.set(variable.id, {
+      connected: true,
+      lastSeen: new Date().toISOString(),
+      error: null
+    });
+
     console.log(`[Modbus] ${variable.nom} (${variable.ip_automate}:${variable.registre}) = ${valeur}`);
   } catch (err) {
+    const prev = connectionStatus.get(variable.id);
+    connectionStatus.set(variable.id, {
+      connected: false,
+      lastSeen: prev ? prev.lastSeen : null,
+      error: err.message
+    });
     console.error(`[Erreur Modbus] ${variable.nom} (${variable.ip_automate}) : ${err.message}`);
   } finally {
     try {
@@ -57,13 +71,32 @@ async function reloadTasks() {
   }
   activeTasks.clear();
 
+  const activeIds = new Set();
   const variables = await pool.query('SELECT * FROM variables WHERE actif = TRUE');
+
   for (const variable of variables) {
+    activeIds.add(variable.id);
+    if (!connectionStatus.has(variable.id)) {
+      connectionStatus.set(variable.id, { connected: null, lastSeen: null, error: null });
+    }
     const expr = buildCronExpression(variable.frequence_sec);
     const task = cron.schedule(expr, () => pollVariable(variable));
     activeTasks.set(variable.id, task);
+
+    // Lecture immédiate pour vérifier la connexion sans attendre le prochain cycle
+    pollVariable(variable);
   }
+
+  // Nettoie le statut des variables supprimées ou mises en pause
+  for (const id of connectionStatus.keys()) {
+    if (!activeIds.has(id)) connectionStatus.delete(id);
+  }
+
   console.log(`[Scheduler] ${activeTasks.size} tâche(s) de surveillance active(s).`);
 }
 
-module.exports = { reloadTasks };
+function getConnectionStatuses() {
+  return Object.fromEntries(connectionStatus);
+}
+
+module.exports = { reloadTasks, getConnectionStatuses };

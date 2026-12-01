@@ -4,6 +4,7 @@ const API_URL = `http://${window.location.hostname}:3000/api`;
 const PALETTE = ['#0d6efd', '#198754', '#dc3545', '#fd7e14', '#6f42c1', '#0dcaf0'];
 
 let variablesList = [];
+let latestStatuses = {};
 const charts = new Map();
 const pollingTimers = new Map();
 
@@ -23,6 +24,32 @@ function showAlert(message, type = 'success') {
   }, 4000);
 }
 
+function isSimulator(ip) {
+  return String(ip || '').toLowerCase().includes('sim');
+}
+
+function getSourceBadge(ip) {
+  if (isSimulator(ip)) {
+    return '<span class="badge bg-info text-dark"><i class="bi bi-cpu me-1"></i>Simulateur</span>';
+  }
+  return '<span class="badge bg-primary"><i class="bi bi-hdd-rack me-1"></i>API Réel</span>';
+}
+
+function getConnBadge(varId, actif) {
+  if (!actif) {
+    return '<span class="badge bg-secondary">En pause</span>';
+  }
+  const st = latestStatuses[varId];
+  if (!st || st.connected === null) {
+    return '<span class="badge bg-warning text-dark"><span class="status-dot bg-dark"></span>Test...</span>';
+  }
+  if (st.connected) {
+    return '<span class="badge bg-success"><span class="status-dot bg-light"></span>Connecté</span>';
+  }
+  const errMsg = String(st.error || 'Injoignable').replace(/"/g, '&quot;');
+  return `<span class="badge bg-danger" title="${errMsg}"><span class="status-dot bg-light"></span>Déconnecté</span>`;
+}
+
 async function checkApiStatus() {
   const badge = document.getElementById('api-status');
   try {
@@ -36,6 +63,38 @@ async function checkApiStatus() {
   }
 }
 
+async function refreshConnectionStatuses() {
+  try {
+    const res = await fetch(`${API_URL}/modbus-status`);
+    if (!res.ok) return;
+    latestStatuses = await res.json();
+
+    variablesList.forEach((v) => {
+      const actif = Boolean(v.actif);
+      const badgeHtml = getConnBadge(v.id, actif);
+
+      const dashBadge = document.getElementById(`dash-conn-${v.id}`);
+      if (dashBadge) dashBadge.innerHTML = badgeHtml;
+
+      const tableBadge = document.getElementById(`table-conn-${v.id}`);
+      if (tableBadge) tableBadge.innerHTML = badgeHtml;
+
+      const errBox = document.getElementById(`dash-err-${v.id}`);
+      const st = latestStatuses[v.id];
+      if (errBox) {
+        if (actif && st && st.connected === false) {
+          errBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>Automate injoignable : <code>${st.error || 'Erreur de connexion'}</code>`;
+          errBox.classList.remove('d-none');
+        } else {
+          errBox.classList.add('d-none');
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Erreur récupération statuts Modbus :', err);
+  }
+}
+
 // --- Chargement global ---
 
 async function loadAll() {
@@ -45,6 +104,7 @@ async function loadAll() {
     renderVariablesTable();
     renderExportSelect();
     renderDashboard();
+    await refreshConnectionStatuses();
   } catch (err) {
     showAlert('Impossible de joindre le serveur backend.', 'danger');
   }
@@ -74,22 +134,30 @@ function renderDashboard() {
 
   activeVars.forEach((v, index) => {
     const color = PALETTE[index % PALETTE.length];
+    const sim = isSimulator(v.ip_automate);
+    const borderClass = sim ? 'border-info' : 'border-primary';
+
     const col = document.createElement('div');
     col.className = 'col-12 col-xl-6';
     col.innerHTML = `
-      <div class="card shadow-sm h-100">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+      <div class="card shadow-sm h-100 border-start border-4 ${borderClass}">
+        <div class="card-header bg-white d-flex justify-content-between align-items-start gap-2 py-3">
           <div>
-            <h5 class="mb-0 fw-semibold">${v.nom}</h5>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <h5 class="mb-0 fw-semibold">${v.nom}</h5>
+              ${getSourceBadge(v.ip_automate)}
+              <span id="dash-conn-${v.id}">${getConnBadge(v.id, true)}</span>
+            </div>
             <small class="text-muted">
               <i class="bi bi-hdd-network me-1"></i>${v.ip_automate}:${v.port_modbus}
-              &bull; Registre ${v.registre}
+              &bull; Registre ${v.registre} (${v.type_donnee || 'UINT16'})
               &bull; Rafraîchissement : ${v.frequence_sec}s
             </small>
           </div>
           <span class="badge bg-light text-dark border value-badge" id="val-${v.id}">--</span>
         </div>
         <div class="card-body">
+          <div id="dash-err-${v.id}" class="alert alert-danger py-1 px-2 small mb-2 d-none"></div>
           <div class="chart-wrapper">
             <canvas id="chart-${v.id}"></canvas>
           </div>
@@ -128,7 +196,6 @@ function renderDashboard() {
 
     charts.set(v.id, chart);
 
-    // Lecture immédiate puis rafraîchissement à la fréquence configurée
     updateChart(v.id);
     const intervalMs = Math.max(1, Number(v.frequence_sec)) * 1000;
     pollingTimers.set(v.id, setInterval(() => updateChart(v.id), intervalMs));
@@ -170,15 +237,16 @@ function renderVariablesTable() {
   tbody.innerHTML = variablesList.map((v) => `
     <tr>
       <td class="fw-semibold">${v.nom}</td>
-      <td><code>${v.ip_automate}:${v.port_modbus}</code></td>
+      <td>
+        <div><code>${v.ip_automate}:${v.port_modbus}</code></div>
+        <div class="mt-1">${getSourceBadge(v.ip_automate)}</div>
+      </td>
       <td>${v.registre} <small class="text-muted">(${v.type_donnee || 'UINT16'})</small></td>
       <td>${v.frequence_sec} s</td>
       <td>
-        ${v.actif
-          ? '<span class="badge bg-success">Actif</span>'
-          : '<span class="badge bg-secondary">Inactif</span>'}
+        <span id="table-conn-${v.id}">${getConnBadge(v.id, Boolean(v.actif))}</span>
       </td>
-      <td class="text-end">
+      <td class="text-end text-nowrap">
         <button class="btn btn-sm btn-outline-primary me-1" onclick="editVariable(${v.id})" title="Modifier">
           <i class="bi bi-pencil"></i>
         </button>
@@ -237,31 +305,30 @@ document.getElementById('variable-form').addEventListener('submit', async (e) =>
   const method = id ? 'PUT' : 'POST';
 
   try {
-  const res = await fetch(url, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Erreur serveur");
-  showAlert(id ? 'Variable mise à jour et surveillance rechargée.' : 'Variable ajoutée et surveillance démarrée.');
-  resetForm();
-  await loadAll();
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+    showAlert(id ? 'Variable mise à jour et surveillance rechargée.' : 'Variable ajoutée et surveillance démarrée.');
+    resetForm();
+    await loadAll();
   } catch (err) {
-  showAlert(`Erreur d'enregistrement : ${err.message}`, 'danger');
-}
+    showAlert(`Erreur d'enregistrement : ${err.message}`, 'danger');
+  }
 });
 
 window.deleteVariable = async function (id) {
   if (!confirm('Supprimer cette variable et tout son historique de mesures ?')) return;
   try {
     const res = await fetch(`${API_URL}/variables/${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Erreur serveur");
+    if (!res.ok) throw new Error();
     showAlert('Variable supprimée.', 'warning');
     await loadAll();
-  } catch (err) {
-    showAlert(`Erreur lors de la suppression : ${err.message}`, 'danger');
+  } catch {
+    showAlert('Erreur lors de la suppression.', 'danger');
   }
 };
 
@@ -283,7 +350,6 @@ document.getElementById('export-form').addEventListener('submit', (e) => {
   const finVal = document.getElementById('export-fin').value;
 
   const params = new URLSearchParams();
-  // Conversion en UTC pour correspondre au CURRENT_TIMESTAMP de MariaDB
   if (debutVal) params.append('debut', new Date(debutVal).toISOString().slice(0, 19));
   if (finVal) params.append('fin', new Date(finVal).toISOString().slice(0, 19));
 
@@ -294,4 +360,5 @@ document.getElementById('export-form').addEventListener('submit', (e) => {
 // --- Initialisation ---
 checkApiStatus();
 setInterval(checkApiStatus, 10000);
+setInterval(refreshConnectionStatuses, 3000);
 loadAll();

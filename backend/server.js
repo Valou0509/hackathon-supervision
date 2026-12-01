@@ -2,7 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { pool, waitForDb } = require('./db');
-const { reloadTasks } = require('./modbusService');
+const { reloadTasks, getConnectionStatuses } = require('./modbusService');
 
 const app = express();
 app.use(cors());
@@ -11,6 +11,11 @@ app.use(express.json());
 // Vérification de l'état de l'API
 app.get('/api/status', (req, res) => {
   res.json({ status: 'OK', message: 'Backend opérationnel' });
+});
+
+// État de connexion temps réel de chaque automate (Simulateur ou API réel)
+app.get('/api/modbus-status', (req, res) => {
+  res.json(getConnectionStatuses());
 });
 
 // 1. Lister toutes les variables configurées
