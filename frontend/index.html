@@ -53,6 +53,15 @@
           <span id="session-timer-badge" class="badge bg-warning text-dark py-2 px-3 rounded-pill d-none" title="Expiration par inactivité">
             <i class="bi bi-hourglass-split me-1"></i><span id="session-timer-text">00:00</span>
           </span>
+          
+          <button
+            type="button"
+            id="btn-lock-session"
+            class="btn btn-outline-light btn-sm rounded-pill px-3 d-none"
+            title="Verrouiller et revenir en mode Opérateur"
+          >
+            <i class="bi bi-lock-fill me-1"></i>Verrouiller
+          </button>
 
           <span id="api-status" class="badge bg-secondary py-2 px-3 rounded-pill">
             <span class="status-dot bg-warning"></span>API...

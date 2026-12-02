@@ -168,6 +168,10 @@ function applyRole(roleKey, { notify = false, timeoutSec = undefined, existingEx
 
   // Mise à jour du bouton compte dans le bandeau
   document.getElementById('current-role-label').textContent = cfg.label;
+  const lockBtn = document.getElementById('btn-lock-session');
+  if (lockBtn) {
+    lockBtn.classList.toggle('d-none', roleKey === 'operateur');
+  }
   const avatar = document.getElementById('current-role-avatar');
   avatar.className = `role-avatar ${cfg.avatarClass}`;
   avatar.innerHTML = `<i class="bi ${cfg.icon}"></i>`;
@@ -700,6 +704,13 @@ document.getElementById('btn-admin-purge').addEventListener('click', async () =>
 
 document.querySelectorAll('.role-option').forEach((btn) => {
   btn.addEventListener('click', () => openPinModal(btn.dataset.role));
+});
+
+document.getElementById('btn-lock-session').addEventListener('click', () => {
+  if (currentRole === 'operateur') return;
+  const previousLabel = ROLES[currentRole].label;
+  applyRole('operateur', { notify: false });
+  showAlert(`Session <strong>${previousLabel}</strong> verrouillée : retour en mode Opérateur (lecture seule).`, 'secondary');
 });
 
 document.querySelectorAll('#main-nav-tabs .nav-link').forEach((link) => {
