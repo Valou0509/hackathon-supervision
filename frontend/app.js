@@ -15,7 +15,8 @@ const ROLES = {
     timeoutSec: null,
     canExport: false,
     canConfig: false,
-    canAdmin: false
+    canAdmin: false,
+    canAlarmConfig: false
   },
   technicien: {
     label: 'Technicien',
@@ -27,7 +28,8 @@ const ROLES = {
     timeoutSec: 600,
     canExport: true,
     canConfig: false,
-    canAdmin: false
+    canAdmin: false,
+    canAlarmConfig: true
   },
   ingenieur: {
     label: 'Ingénieur',
@@ -39,7 +41,8 @@ const ROLES = {
     timeoutSec: 300,
     canExport: true,
     canConfig: true,
-    canAdmin: false
+    canAdmin: false,
+    canAlarmConfig: true
   },
   admin: {
     label: 'Administrateur',
@@ -51,7 +54,8 @@ const ROLES = {
     timeoutSec: 180,
     canExport: true,
     canConfig: true,
-    canAdmin: true
+    canAdmin: true,
+    canAlarmConfig: true
   }
 };
 
@@ -63,6 +67,8 @@ let pinModalInstance = null;
 
 let variablesList = [];
 let latestStatuses = {};
+let alarmsList = [];
+let activeAlarmsList = [];
 const charts = new Map();
 const pollingTimers = new Map();
 
@@ -171,6 +177,15 @@ function applyRole(roleKey, { notify = false, timeoutSec = undefined, existingEx
   const lockBtn = document.getElementById('btn-lock-session');
   if (lockBtn) {
     lockBtn.classList.toggle('d-none', roleKey === 'operateur');
+  }
+  const alarmBtn = document.getElementById('btn-open-alarms');
+  if (alarmBtn) {
+    alarmBtn.classList.toggle('d-none', !cfg.canAlarmConfig);
+  }
+  if (!cfg.canAlarmConfig) {
+    const alarmModalEl = document.getElementById('alarmModal');
+    const modal = alarmModalEl && bootstrap.Modal.getInstance(alarmModalEl);
+    if (modal) modal.hide();
   }
   const avatar = document.getElementById('current-role-avatar');
   avatar.className = `role-avatar ${cfg.avatarClass}`;
@@ -389,6 +404,9 @@ async function loadAll() {
     variablesList = await res.json();
     renderVariablesTable();
     renderExportSelect();
+    renderAlarmVarSelect();
+    await loadAlarms();
+    await refreshActiveAlarms();
     renderDashboard();
     updateAdminStats();
     await refreshConnectionStatuses();
@@ -721,10 +739,172 @@ document.querySelectorAll('#main-nav-tabs .nav-link').forEach((link) => {
     }
   });
 });
+// --- Bandeau et configuration des alarmes (Technicien et +) ---
+
+function renderAlarmVarSelect() {
+  const select = document.getElementById('alarm-var-id');
+  if (!select) return;
+  select.innerHTML = variablesList
+    .map((v) => `<option value="${v.id}">${v.nom} (${v.ip_automate} - Reg. ${v.registre})</option>`)
+    .join('');
+}
+
+async function loadAlarms() {
+  try {
+    const res = await fetch(`${API_URL}/alarmes`);
+    if (!res.ok) return;
+    alarmsList = await res.json();
+    renderAlarmsTable();
+  } catch (err) {
+    console.error('Erreur chargement règles alarmes :', err);
+  }
+}
+
+function renderAlarmsTable() {
+  const tbody = document.getElementById('alarms-tbody');
+  if (!tbody) return;
+  if (alarmsList.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Aucune règle d\'alarme configurée.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = alarmsList.map((a) => `
+    <tr>
+      <td class="fw-semibold">${a.variable_nom}</td>
+      <td><span class="badge bg-light text-dark border">Valeur ${a.operateur} ${a.seuil}</span></td>
+      <td>
+        ${a.actif
+          ? '<span class="badge bg-success">Active</span>'
+          : '<span class="badge bg-secondary">Désactivée</span>'}
+      </td>
+      <td class="text-end text-nowrap">
+        <button class="btn btn-sm btn-outline-secondary me-1" onclick="toggleAlarm(${a.id})" title="Activer / Désactiver">
+          <i class="bi ${a.actif ? 'bi-pause-fill' : 'bi-play-fill'}"></i>
+        </button>
+        <button class="btn btn-sm btn-outline-danger" onclick="deleteAlarm(${a.id})" title="Supprimer">
+          <i class="bi bi-trash"></i>
+        </button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function refreshActiveAlarms() {
+  try {
+    const res = await fetch(`${API_URL}/alarmes/actives`);
+    if (!res.ok) return;
+    activeAlarmsList = await res.json();
+    renderAlarmBanner();
+  } catch (err) {
+    console.error('Erreur récupération alarmes actives :', err);
+  }
+}
+
+function renderAlarmBanner() {
+  const banner = document.getElementById('alarm-banner');
+  const content = document.getElementById('alarm-banner-content');
+  if (!banner || !content) return;
+
+  if (activeAlarmsList.length === 0) {
+    banner.className = 'rounded-3 shadow-sm py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 alarm-banner-ok';
+    content.innerHTML = `
+      <i class="bi bi-check-circle-fill"></i>
+      <span class="fw-semibold small">Aucune alarme active</span>
+      <span class="small opacity-75">— ${alarmsList.filter((a) => a.actif).length} seuil(s) surveillé(s)</span>
+    `;
+    return;
+  }
+
+  banner.className = 'rounded-3 shadow-sm py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 alarm-banner-alert';
+  const chips = activeAlarmsList.map((a) => `
+    <span class="badge bg-danger text-white py-2 px-2">
+      <i class="bi bi-exclamation-triangle-fill me-1"></i>
+      ${a.variable_nom} : <strong>${a.valeur_actuelle}</strong> (seuil ${a.operateur} ${a.seuil})
+    </span>
+  `).join('');
+
+  content.innerHTML = `
+    <span class="fw-bold small text-uppercase">
+      <i class="bi bi-bell-fill me-1"></i>${activeAlarmsList.length} Alarme(s) active(s) :
+    </span>
+    ${chips}
+  `;
+}
+
+document.getElementById('alarm-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!ROLES[currentRole].canAlarmConfig) {
+    showAlert('Droits insuffisants pour configurer une alarme.', 'danger');
+    return;
+  }
+
+  const payload = {
+    variable_id: Number(document.getElementById('alarm-var-id').value),
+    operateur: document.getElementById('alarm-op').value,
+    seuil: Number(document.getElementById('alarm-seuil').value),
+    actif: true
+  };
+
+  try {
+    const res = await fetch(`${API_URL}/alarmes`, {
+      method: 'POST',
+      headers: getRoleHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+    document.getElementById('alarm-seuil').value = '';
+    await loadAlarms();
+    await refreshActiveAlarms();
+    showAlert("Seuil d'alarme ajouté.", 'success');
+  } catch (err) {
+    showAlert(`Erreur ajout alarme : ${err.message}`, 'danger');
+  }
+});
+
+window.toggleAlarm = async function (id) {
+  if (!ROLES[currentRole].canAlarmConfig) return;
+  const a = alarmsList.find((item) => item.id === id);
+  if (!a) return;
+
+  try {
+    const res = await fetch(`${API_URL}/alarmes/${id}`, {
+      method: 'PUT',
+      headers: getRoleHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        operateur: a.operateur,
+        seuil: a.seuil,
+        actif: !Boolean(a.actif)
+      })
+    });
+    if (!res.ok) throw new Error();
+    await loadAlarms();
+    await refreshActiveAlarms();
+  } catch {
+    showAlert("Impossible de modifier l'état de l'alarme.", 'danger');
+  }
+};
+
+window.deleteAlarm = async function (id) {
+  if (!ROLES[currentRole].canAlarmConfig) return;
+  try {
+    const res = await fetch(`${API_URL}/alarmes/${id}`, {
+      method: 'DELETE',
+      headers: getRoleHeaders()
+    });
+    if (!res.ok) throw new Error();
+    await loadAlarms();
+    await refreshActiveAlarms();
+    showAlert("Règle d'alarme supprimée.", 'warning');
+  } catch {
+    showAlert("Erreur lors de la suppression de l'alarme.", 'danger');
+  }
+};
 
 // --- Initialisation ---
 initSession();
 checkApiStatus();
 setInterval(checkApiStatus, 10000);
 setInterval(refreshConnectionStatuses, 3000);
+setInterval(refreshActiveAlarms, 2000);
 loadAll();

@@ -2,12 +2,12 @@ const cron = require('node-cron');
 const ModbusRTU = require('modbus-serial');
 const { pool } = require('./db');
 
-// Stocke les tâches cron actives et l'état de connexion temps réel
 const activeTasks = new Map();
 const readingLocks = new Set();
 const connectionStatus = new Map();
+let alarmRules = [];
+const activeAlarms = new Map();
 
-// Convertit une fréquence en secondes en expression node-cron valide
 function buildCronExpression(freqSec) {
   const sec = Math.max(1, Math.floor(Number(freqSec) || 5));
   if (sec < 60) {
@@ -17,7 +17,34 @@ function buildCronExpression(freqSec) {
   return `0 */${minutes} * * * *`;
 }
 
-// Lit un registre Holding Modbus TCP et met à jour le statut de connexion
+// Compare la valeur lue aux seuils configurés pour cette variable
+function checkAlarmsForVariable(variable, valeur) {
+  const rules = alarmRules.filter((r) => r.variable_id === variable.id);
+
+  for (const rule of rules) {
+    let triggered = false;
+    if (rule.operateur === '>') triggered = valeur > rule.seuil;
+    else if (rule.operateur === '>=') triggered = valeur >= rule.seuil;
+    else if (rule.operateur === '<') triggered = valeur < rule.seuil;
+    else if (rule.operateur === '<=') triggered = valeur <= rule.seuil;
+
+    if (triggered) {
+      const existing = activeAlarms.get(rule.id);
+      activeAlarms.set(rule.id, {
+        alarme_id: rule.id,
+        variable_id: variable.id,
+        variable_nom: variable.nom,
+        operateur: rule.operateur,
+        seuil: rule.seuil,
+        valeur_actuelle: valeur,
+        declenchee_depuis: existing ? existing.declenchee_depuis : new Date().toISOString()
+      });
+    } else {
+      activeAlarms.delete(rule.id);
+    }
+  }
+}
+
 async function pollVariable(variable) {
   if (readingLocks.has(variable.id)) return;
   readingLocks.add(variable.id);
@@ -47,6 +74,8 @@ async function pollVariable(variable) {
       error: null
     });
 
+    checkAlarmsForVariable(variable, valeur);
+
     console.log(`[Modbus] ${variable.nom} (${variable.ip_automate}:${variable.registre}) = ${valeur}`);
   } catch (err) {
     const prev = connectionStatus.get(variable.id);
@@ -64,12 +93,30 @@ async function pollVariable(variable) {
   }
 }
 
-// Recharge toutes les tâches périodiques depuis la BDD sans redémarrer le serveur
+// Recharge les règles d'alarmes actives depuis MariaDB
+async function reloadAlarms() {
+  const rows = await pool.query(`
+    SELECT a.id, a.variable_id, a.operateur, a.seuil
+    FROM alarmes a
+    INNER JOIN variables v ON v.id = a.variable_id
+    WHERE a.actif = TRUE AND v.actif = TRUE
+  `);
+  alarmRules = rows;
+
+  const validIds = new Set(rows.map((r) => r.id));
+  for (const id of activeAlarms.keys()) {
+    if (!validIds.has(id)) activeAlarms.delete(id);
+  }
+  console.log(`[Alarmes] ${alarmRules.length} règle(s) de surveillance active(s).`);
+}
+
 async function reloadTasks() {
   for (const task of activeTasks.values()) {
     task.stop();
   }
   activeTasks.clear();
+
+  await reloadAlarms();
 
   const activeIds = new Set();
   const variables = await pool.query('SELECT * FROM variables WHERE actif = TRUE');
@@ -83,11 +130,9 @@ async function reloadTasks() {
     const task = cron.schedule(expr, () => pollVariable(variable));
     activeTasks.set(variable.id, task);
 
-    // Lecture immédiate pour vérifier la connexion sans attendre le prochain cycle
     pollVariable(variable);
   }
 
-  // Nettoie le statut des variables supprimées ou mises en pause
   for (const id of connectionStatus.keys()) {
     if (!activeIds.has(id)) connectionStatus.delete(id);
   }
@@ -99,4 +144,8 @@ function getConnectionStatuses() {
   return Object.fromEntries(connectionStatus);
 }
 
-module.exports = { reloadTasks, getConnectionStatuses };
+function getActiveAlarms() {
+  return Array.from(activeAlarms.values());
+}
+
+module.exports = { reloadTasks, getConnectionStatuses, reloadAlarms, getActiveAlarms };

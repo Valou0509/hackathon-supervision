@@ -2,7 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { pool, waitForDb } = require('./db');
-const { reloadTasks, getConnectionStatuses } = require('./modbusService');
+const { reloadTasks, getConnectionStatuses, reloadAlarms, getActiveAlarms } = require('./modbusService');
 
 const app = express();
 app.use(cors());
@@ -11,7 +11,7 @@ app.use(express.json());
 // Middleware léger de contrôle d'accès par rôle (RBAC)
 function requireRole(allowedRoles) {
   return (req, res, next) => {
-    const role = req.headers['x-user-role'] || req.query.role || 'admin';
+    const role = req.headers['x-user-role'] || req.query.role || 'operateur';
     if (!allowedRoles.includes(role)) {
       return res.status(403).json({ error: `Accès refusé pour le rôle "${role}".` });
     }
@@ -192,6 +192,77 @@ app.delete('/api/admin/mesures', requireRole(['admin']), async (req, res) => {
   try {
     await pool.query('TRUNCATE TABLE mesures');
     res.json({ message: 'Historique des mesures vidé.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- GESTION DES ALARMES ---
+
+// Liste des alarmes actuellement déclenchées (tous comptes)
+app.get('/api/alarmes/actives', (req, res) => {
+  res.json(getActiveAlarms());
+});
+
+// Liste des règles d'alarmes configurées (tous comptes)
+app.get('/api/alarmes', async (req, res) => {
+  try {
+    const rows = await pool.query(`
+      SELECT a.*, v.nom AS variable_nom
+      FROM alarmes a
+      INNER JOIN variables v ON v.id = a.variable_id
+      ORDER BY a.id ASC
+    `);
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Ajouter une règle d'alarme (Technicien, Ingénieur, Admin)
+app.post('/api/alarmes', requireRole(['technicien', 'ingenieur', 'admin']), async (req, res) => {
+  const { variable_id, operateur = '>', seuil, actif = true } = req.body;
+  const validOps = ['>', '>=', '<', '<='];
+  if (!variable_id || !validOps.includes(operateur) || !Number.isFinite(Number(seuil))) {
+    return res.status(400).json({ error: 'Variable, condition (>, >=, <, <=) et seuil numérique requis.' });
+  }
+  try {
+    const result = await pool.query(
+      'INSERT INTO alarmes (variable_id, operateur, seuil, actif) VALUES (?, ?, ?, ?)',
+      [Number(variable_id), operateur, Number(seuil), Boolean(actif)]
+    );
+    await reloadAlarms();
+    res.status(201).json({ id: result.insertId, variable_id, operateur, seuil: Number(seuil), actif: Boolean(actif) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Activer / désactiver ou modifier une règle (Technicien, Ingénieur, Admin)
+app.put('/api/alarmes/:id', requireRole(['technicien', 'ingenieur', 'admin']), async (req, res) => {
+  const { operateur, seuil, actif } = req.body;
+  const validOps = ['>', '>=', '<', '<='];
+  if (!validOps.includes(operateur) || !Number.isFinite(Number(seuil))) {
+    return res.status(400).json({ error: 'Condition ou seuil invalide.' });
+  }
+  try {
+    await pool.query(
+      'UPDATE alarmes SET operateur = ?, seuil = ?, actif = ? WHERE id = ?',
+      [operateur, Number(seuil), Boolean(actif), req.params.id]
+    );
+    await reloadAlarms();
+    res.json({ message: 'Alarme mise à jour.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Supprimer une règle d'alarme (Technicien, Ingénieur, Admin)
+app.delete('/api/alarmes/:id', requireRole(['technicien', 'ingenieur', 'admin']), async (req, res) => {
+  try {
+    await pool.query('DELETE FROM alarmes WHERE id = ?', [req.params.id]);
+    await reloadAlarms();
+    res.json({ message: 'Alarme supprimée.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

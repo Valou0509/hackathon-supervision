@@ -22,6 +22,16 @@ CREATE TABLE IF NOT EXISTS mesures (
     INDEX idx_variable_horodatage (variable_id, horodatage)
 );
 
+CREATE TABLE IF NOT EXISTS alarmes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    variable_id INT NOT NULL,
+    operateur VARCHAR(5) NOT NULL DEFAULT '>',
+    seuil FLOAT NOT NULL,
+    actif BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (variable_id) REFERENCES variables(id) ON DELETE CASCADE
+);
+
 -- Données de test pointant vers le conteneur simulateur
 INSERT INTO variables (nom, ip_automate, port_modbus, registre, type_donnee, frequence_sec) VALUES
 ('Température Four (°C)', 'modbus-sim', 502, 0, 'INT16', 2),
